@@ -9,3 +9,20 @@ __pycache__/
 # Blender backup files
 *.blend1
 *.blend2
+
+# Unreal Engine (werden lokal erzeugt)
+Binaries/
+Build/
+Intermediate/
+Saved/
+DerivedDataCache/
+.vs/
+*.sln
+*.suo
+*.VC.db
+*.opensdf
+*.sdf
+
+# Nicht im Repo: Blender-Quelldateien und lokale Screenshots
+*.blend
+fuer claude*/
