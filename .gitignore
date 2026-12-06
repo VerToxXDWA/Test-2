@@ -1,0 +1,11 @@
+# macOS AppleDouble / Finder metadata
+._*
+.DS_Store
+
+# Python bytecode cache
+__pycache__/
+*.py[cod]
+
+# Blender backup files
+*.blend1
+*.blend2
