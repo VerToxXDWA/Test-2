@@ -80,6 +80,7 @@ protected:
 	void StartZombieMode();
 	FString JoinAddress;
 	int32 InvHover = -1;
+	int32 InvTab = 0;   // Inventar-Reiter: 0 Waffen, 1 Munition, 2 Sammelstuecke, 3 Gegenstaende
 	void DrawInventory(AWillow_CityCharacter* Hero, float SX, float SY, float U);
 	bool PollClick(float& MX, float& MY);
 	int32 PauseHover = -1;
@@ -106,6 +107,18 @@ protected:
 	void DrawTouch(AWillow_CityCharacter* Hero, float SX, float SY, float U, float Dt);
 	void DrawDisc(const FVector2D& C, float R, const FLinearColor& Color, int32 Segments = 40);
 	void DrawRing(const FVector2D& C, float R, const FLinearColor& Color, float Thickness, int32 Segments = 48);
+	/** Graue, halbtransparente Flaeche mit weichen Ecken (neuer Stil) */
+	void RoundRect(float X, float Y, float W, float H, float R, const FLinearColor& Color);
+	/** Farbe so angeben, wie sie auf dem Bildschirm aussehen soll (sRGB 0..1) */
+	static FLinearColor SRgb(float R, float G, float B, float A = 1.f) { return FLinearColor(FMath::Pow(R, 2.2f), FMath::Pow(G, 2.2f), FMath::Pow(B, 2.2f), A); }
+	/** Menue-Stil: 0 = Computer (Lobby, Hauptmenue), 1 = Handy (Pause) */
+	int32 MenuStyle = 0;
+	/** Handy: Rahmen mit Statusleiste; liefert den nutzbaren Bildschirmbereich */
+	void DrawPhoneFrame(float SX, float SY, float U, const FString& TimeStr, float& IX, float& IY, float& IW, float& IH);
+	/** Computer: Monitorrand, Bildschirmtoenung und Taskleiste */
+	void DrawMonitorFrame(float SX, float SY, float U, const FString& TimeStr);
+	/** Computer: Fenster mit Titelleiste */
+	void DrawMonitorWindow(float X, float Y, float W, float H, float U, const FString& Title);
 	void DrawIcon(FName Id, const FVector2D& C, float S, const FLinearColor& Color, AWillow_CityCharacter* Hero);
 
 	static const int32 MaxFingers = 6;
@@ -132,8 +145,8 @@ protected:
 	void SetLayout(FName Id, const FVector& V);
 	bool bRunLock = false; float RunHold = 0.f;
 	void DrawButtonLabel(const FString& Text, const FVector2D& C, float R, const FLinearColor& Col);
-	// ---------- Stil: Computer-Look (gruenes Neon), Schriften aus Content/WillowCity/Fonts ----------
-	/** 0 = Computer-Schrift (mono), 1 = Cinzel Decorative, 2 = Great Vibes */
+	// ---------- Stil: graue transparente Flaechen, Schrift Inter, Schriften aus Content/WillowCity/Fonts ----------
+	/** 0 = Inter (Standard), 1 = Cinzel Decorative, 2 = Great Vibes */
 	struct FSlateFontInfo Fnt(int32 Kind, float Size) const;
 	FVector2D TxtSize(const FString& S, int32 Kind, float Size) const;
 	void Txt(const FString& S, float X, float Y, int32 Kind, float Size, const FLinearColor& C, bool bCenter = false, bool bGlow = false);

@@ -1551,18 +1551,33 @@ void AWCHUD::SetMenu(int32 Page)
 	PC->FlushPressedKeys();
 }
 
+static FString WCClockStr(UWorld* W)
+{
+	if (const AWCWorld* Wo = WCOrte::Haupt(W))
+	{
+		const int32 Min = FMath::FloorToInt(FMath::Max(0.f, Wo->GetHour()) * 60.f) % 1440;
+		return FString::Printf(TEXT("%02d:%02d"), Min / 60, Min % 60);
+	}
+	return FString(TEXT("--:--"));
+}
+
 bool AWCHUD::MenuButton(const FString& Label, float X, float Y, float W, float H, float MX, float MY, bool bClick, float U)
 {
-	// Computer-Look: fast schwarzer Grund, gedaempft gruener Neonrand, Computer-Schrift; Zeiger darauf = heller
 	const bool bHover = MX >= X && MX <= X + W && MY >= Y && MY <= Y + H;
-	const FLinearColor Neon = bHover ? FLinearColor(0.55f, 1.f, 0.72f, 1.f) : FLinearColor(0.22f, 0.86f, 0.5f, 0.85f);
-	DrawRect(bHover ? FLinearColor(0.02f, 0.12f, 0.06f, 0.9f) : FLinearColor(0.005f, 0.03f, 0.015f, 0.78f), X, Y, W, H);
-	DrawRect(FLinearColor(Neon.R, Neon.G, Neon.B, 0.06f), X + 3.f, Y + 3.f, W - 6.f, H * 0.42f);   // Bildschirm-Schimmer oben
-	const float T = FMath::Max(1.5f, 2.f * U * 0.6f);
-	DrawLine(X, Y, X + W, Y, Neon, T); DrawLine(X, Y + H, X + W, Y + H, Neon, T); DrawLine(X, Y, X, Y + H, Neon, T); DrawLine(X + W, Y, X + W, Y + H, Neon, T);
-	const float C = FMath::Min(10.f * U, H * 0.25f);   // Ecken-Marken wie auf einem Terminal
-	for (const FVector2D& K : { FVector2D(X, Y), FVector2D(X + W, Y), FVector2D(X, Y + H), FVector2D(X + W, Y + H) }) { DrawRect(Neon, K.X - (K.X > X ? C : 0.f), K.Y - (K.Y > Y ? 3.f : 0.f), C, 3.f); }
-	Txt((bHover ? TEXT("> ") : TEXT("")) + Label, X + W * 0.5f, Y + H * 0.5f, 0, FMath::Clamp(H * 0.36f, 10.f, 60.f), Neon, true, bHover);
+	const FLinearColor Light(0.95f, 0.96f, 0.97f, 1.f);
+	if (MenuStyle == 1)
+	{
+		// Handy: App-Zeile, Text links
+		RoundRect(X, Y, W, H, FMath::Min(14.f * U, H * 0.3f), bHover ? FLinearColor(1.f, 1.f, 1.f, 0.18f) : FLinearColor(1.f, 1.f, 1.f, 0.08f));
+		const float Sz = FMath::Clamp(H * 0.34f, 10.f, 40.f);
+		Txt(Label, X + 16.f * U, Y + H * 0.5f - TxtSize(Label, 0, Sz).Y * 0.5f, 0, Sz, Light);
+	}
+	else
+	{
+		// Computer: Schaltflaeche im Fenster, Zeiger darauf = blau
+		RoundRect(X, Y, W, H, FMath::Min(8.f * U, H * 0.25f), bHover ? SRgb(0.27f, 0.46f, 0.80f) : SRgb(0.20f, 0.23f, 0.29f, 0.97f));
+		Txt(Label, X + W * 0.5f, Y + H * 0.5f, 0, FMath::Clamp(H * 0.32f, 10.f, 52.f), Light, true, false);
+	}
 	return bHover && bClick;
 }
 
@@ -1616,25 +1631,37 @@ void AWCHUD::UpdateMenuCam(bool bOn)
 
 void AWCHUD::DrawMainMenu(float SX, float SY, float U)
 {
+	// Einstellungen aus der Pause: Handy; sonst Computer (Lobby)
+	UFont* Large = GEngine->GetLargeFont();
+	const bool bPhone = bSettingsFromPause && MenuPage == 2;
+	MenuStyle = bPhone ? 1 : 0;
 	const bool bCity = (MenuPage == 1 || MenuPage == 2 || MenuPage == 4) && !bSettingsFromPause;
 	UpdateMenuCam(bCity);
-	// Hauptmenue: Knoepfe links auf dunklem Streifen, die Wache bleibt in der Bildmitte frei sichtbar
 	const bool bSide = bCity && MenuPage == 1;
 	const float PanelW = 520.f * U + SafeX;
-	if (bSide)
-	{
-		DrawRect(FLinearColor(0.f, 0.005f, 0.02f, 0.62f), 0, 0, PanelW, SY);
-		for (int32 k = 0; k < 12; ++k) { DrawRect(FLinearColor(0.f, 0.005f, 0.02f, 0.62f * (1.f - (k + 1) / 13.f)), PanelW + k * 12.f * U, 0, 12.f * U, SY); }
-	}
-	else { DrawRect(FLinearColor(0.f, 0.005f, 0.02f, bCity ? 0.45f : 0.82f), 0, 0, SX, SY); }
-	UFont* Large = GEngine->GetLargeFont();
-	// Titel in edler Schrift (Wahl in den Einstellungen), golden mit leichtem Schimmer
+	const FString Clock = WCClockStr(GetWorld());
+	float PIX = 0.f, PIY = 0.f, PIW = 0.f, PIH = 0.f;
+	const float TX = bSide ? SafeX + (PanelW - SafeX) * 0.5f : SX * 0.5f;
 	const int32 TK = TitleKind(); const FString Title = TK == 2 ? TEXT("Willow City") : TEXT("WILLOW CITY");
 	const float TSz = (TK == 2 ? 62.f : 44.f) * U * (bSide ? 0.85f : 1.f);
-	const float TX = bSide ? SafeX + (PanelW - SafeX) * 0.5f : SX * 0.5f;
-	Txt(Title, TX, SY * 0.13f, TK, TSz, FLinearColor(1.f, 0.80f, 0.42f, 1.f), true, true);
-	// Studio klein unten (Hauptmenue)
-	if (MenuPage == 1) { Txt(TEXT("enox Studios"), TX, SY - 34.f * U, 0, 17.f * U, FLinearColor(0.86f, 0.82f, 0.72f, 0.8f), true); }
+	const FLinearColor Light(0.95f, 0.96f, 0.97f, 1.f);
+	if (bPhone)
+	{
+		DrawPhoneFrame(SX, SY, U, Clock, PIX, PIY, PIW, PIH);
+		Txt(TEXT("Einstellungen"), PIX, PIY, 0, PIW * 0.075f, Light);
+	}
+	else
+	{
+		DrawMonitorFrame(SX, SY, U, Clock);
+		const float BtnH = 54.f * U, BtnG = 14.f * U, WTop = SY * 0.07f;
+		float WW = 460.f * U, WBottom = 0.f;
+		if (MenuPage == 1) { const int32 N = 4 + (WC_STORY_MODE ? 1 : 0) + (WC_ZOMBIE_MODE ? 1 : 0); WW = 460.f * U; WBottom = SY * 0.28f + N * (BtnH + BtnG) + 30.f * U; }
+		else if (MenuPage == 2) { WW = 980.f * U; WBottom = SY * 0.24f + 7.f * (BtnH + 12.f * U) + 10.f * U + BtnH + 30.f * U; }
+		else if (MenuPage == 3) { WW = 520.f * U; WBottom = SY * 0.28f + 3.f * (BtnH + BtnG) + 90.f * U; }
+		if (MenuPage != 4) { DrawMonitorWindow(TX - WW * 0.5f, WTop, WW, WBottom - WTop, U, TEXT("Willow City  -  enox Studios")); }
+		Txt(Title, TX, SY * 0.14f, TK, TSz, Light, true, false);
+		if (MenuPage == 1) { Txt(TEXT("enox Studios"), TX, WBottom - 20.f * U, 0, 13.f * U, FLinearColor(0.72f, 0.75f, 0.78f, 0.85f), true); }
+	}
 	float MX, MY;
 	const bool bClick = PollClick(MX, MY);
 	const float W = (bSide ? 360.f : 420.f) * U, H = 54.f * U, X = bSide ? SafeX + (PanelW - SafeX - W) * 0.5f : (SX - W) * 0.5f, Gap = 14.f * U;
@@ -1656,9 +1683,9 @@ void AWCHUD::DrawMainMenu(float SX, float SY, float U)
 	else if (MenuPage == 2)
 	{
 		// Einstellungen in zwei Spalten; alles wird gespeichert
-		const float W2 = 430.f * U, H2 = 54.f * U, G2 = 12.f * U, XL = SX * 0.5f - W2 - 16.f * U, XR = SX * 0.5f + 16.f * U; float YL = SY * 0.24f, YR = SY * 0.24f;
+		const float W2 = bPhone ? PIW : 430.f * U, H2 = (bPhone ? 46.f : 54.f) * U, G2 = (bPhone ? 8.f : 12.f) * U, XL = bPhone ? PIX : SX * 0.5f - W2 - 16.f * U, XR = bPhone ? PIX : SX * 0.5f + 16.f * U; float YL = bPhone ? PIY + PIW * 0.17f : SY * 0.24f, YR = bPhone ? -1.f : SY * 0.24f;
 		auto L = [&](const FString& T) { const bool b = MenuButton(T, XL, YL, W2, H2, MX, MY, bClick, U); YL += H2 + G2; return b; };
-		auto R = [&](const FString& T) { const bool b = MenuButton(T, XR, YR, W2, H2, MX, MY, bClick, U); YR += H2 + G2; return b; };
+		auto R = [&](const FString& T) { if (bPhone) { const bool b = MenuButton(T, XR, YL, W2, H2, MX, MY, bClick, U); YL += H2 + G2; return b; } const bool b = MenuButton(T, XR, YR, W2, H2, MX, MY, bClick, U); YR += H2 + G2; return b; };
 		const int32 V = CVarWCTouchUI.GetValueOnGameThread();
 		const int32 Gs = AWCWetter::GetGrafik();
 		IConsoleVariable* Wv = IConsoleManager::Get().FindConsoleVariable(TEXT("wc.Wetter"));
@@ -1719,7 +1746,7 @@ void AWCHUD::DrawMainMenu(float SX, float SY, float U)
 		}
 		else if (R(TEXT("Touch-Knöpfe anpassen"))) { bTouchEdit = true; bEditCar = false; EditSel = -1; EditFinger = -1; ReleaseAllTouch(); SetMenu(0); if (PlayerOwner) { PlayerOwner->SetPause(true); PlayerOwner->SetShowMouseCursor(true); } }
 		Y = FMath::Max(YL, YR) + 10.f * U;
-		if (MenuButton(TEXT("Zurück"), (SX - W) * 0.5f, Y, W, H, MX, MY, bClick, U)) { if (bSettingsFromPause) { bSettingsFromPause = false; SetMenu(0); } else { MenuPage = 1; } }
+		if (MenuButton(TEXT("Zurück"), bPhone ? PIX : (SX - W) * 0.5f, Y, bPhone ? W2 : W, bPhone ? H2 : H, MX, MY, bClick, U)) { if (bSettingsFromPause) { bSettingsFromPause = false; SetMenu(0); } else { MenuPage = 1; } }
 	}
 	else if (MenuPage == 4)
 	{
@@ -1728,15 +1755,15 @@ void AWCHUD::DrawMainMenu(float SX, float SY, float U)
 #include "WCCredits.inl"
 		};
 		const int32 Nc = UE_ARRAY_COUNT(Cr); const float TS2 = FMath::Max(0.75f, U * 1.05f), LH = FMath::Min(34.f * U, SY * 0.60f / Nc), X0 = SX * 0.17f;
-		DrawRect(FLinearColor(0.f, 0.f, 0.f, 0.72f), X0 - 24.f * U, SY * 0.20f, SX - 2.f * X0 + 48.f * U, LH * (Nc + 2) + 20.f * U);
-		Txt(TEXT("Willow City  -  ein Spiel von enox Studios  ·  Entwicklung: enox  ·  © 2026 enox Studios"), SX * 0.5f, SY * 0.20f - 34.f * U, 0, 20.f * U, FLinearColor(1.f, 0.86f, 0.6f, 1.f), true);
-		DrawText(TEXT("CREDITS  -  Fahrzeugmodelle (für das Spiel verkleinert und angepasst)"), FLinearColor(1.f, 0.78f, 0.35f, 1.f), X0, SY * 0.20f + 8.f * U, GEngine->GetMediumFont(), TS2);
+		RoundRect(X0 - 24.f * U, SY * 0.20f, SX - 2.f * X0 + 48.f * U, LH * (Nc + 2) + 20.f * U, 16.f * U, FLinearColor(0.11f, 0.12f, 0.13f, 0.80f));
+		Txt(TEXT("Willow City  -  ein Spiel von enox Studios  ·  Entwicklung: enox  ·  © 2026 enox Studios"), SX * 0.5f, SY * 0.20f - 34.f * U, 0, 20.f * U, FLinearColor(0.95f, 0.96f, 0.97f, 1.f), true);
+		DrawText(TEXT("CREDITS  -  Fahrzeugmodelle (für das Spiel verkleinert und angepasst)"), FLinearColor(0.72f, 0.75f, 0.78f, 1.f), X0, SY * 0.20f + 8.f * U, GEngine->GetMediumFont(), TS2);
 		for (int32 i = 0; i < Nc; ++i)
 		{
 			const float Ly = SY * 0.20f + 10.f * U + LH * (i + 1.4f);
 			DrawText(Cr[i][0], FLinearColor(1, 1, 1, 0.95f), X0, Ly, GEngine->GetSmallFont(), TS2);
-			DrawText(Cr[i][1], FLinearColor(0.8f, 0.86f, 0.92f, 0.95f), X0 + (SX - 2.f * X0) * 0.56f, Ly, GEngine->GetSmallFont(), TS2);
-			DrawText(Cr[i][2], FLinearColor(0.9f, 0.84f, 0.65f, 0.95f), X0 + (SX - 2.f * X0) * 0.78f, Ly, GEngine->GetSmallFont(), TS2);
+			DrawText(Cr[i][1], FLinearColor(0.80f, 0.82f, 0.85f, 0.95f), X0 + (SX - 2.f * X0) * 0.56f, Ly, GEngine->GetSmallFont(), TS2);
+			DrawText(Cr[i][2], FLinearColor(0.72f, 0.75f, 0.78f, 0.95f), X0 + (SX - 2.f * X0) * 0.78f, Ly, GEngine->GetSmallFont(), TS2);
 		}
 		Y = SY * 0.20f + LH * (Nc + 2) + 40.f * U;
 		if (Btn(TEXT("Zurück"))) { MenuPage = 2; }
@@ -1760,7 +1787,7 @@ void AWCHUD::DrawMainMenu(float SX, float SY, float U)
 			if (PC->WasInputKeyJustPressed(EKeys::Period) || PC->WasInputKeyJustPressed(EKeys::Decimal)) { JoinAddress.AppendChar(TEXT('.')); }
 			if (PC->WasInputKeyJustPressed(EKeys::BackSpace) && JoinAddress.Len() > 0) { JoinAddress.LeftChopInline(1); }
 		}
-		DrawRect(FLinearColor(0.f, 0.f, 0.f, 0.7f), X, Y, W, H);
+		RoundRect(X, Y, W, H, FMath::Min(12.f * U, H * 0.3f), FLinearColor(0.11f, 0.12f, 0.13f, 0.70f));
 		const FString Shown = JoinAddress.IsEmpty() ? FString(TEXT("IP-Adresse eintippen ...")) : JoinAddress;
 		float AW, AH; GetTextSize(Shown, AW, AH, Large, FMath::Max(0.7f, U * 1.1f));
 		DrawText(Shown, FLinearColor(1, 1, 1, JoinAddress.IsEmpty() ? 0.4f : 0.95f), X + (W - AW) * 0.5f, Y + (H - AH) * 0.5f, Large, FMath::Max(0.7f, U * 1.1f));
@@ -1953,118 +1980,169 @@ bool AWCHUD::PollClick(float& MX, float& MY)
 
 void AWCHUD::DrawInventory(AWillow_CityCharacter* Hero, float SX, float SY, float U)
 {
-	UFont* Font = GEngine->GetMediumFont();
-	UFont* Small = GEngine->GetSmallFont();
-	const FLinearColor Panel(0.015f, 0.02f, 0.04f, 0.86f), Edge(0.85f, 0.9f, 1.f, 0.4f), Accent(1.f, 0.78f, 0.35f, 1.f);
-	DrawRect(FLinearColor(0.f, 0.f, 0.02f, 0.55f), 0.f, 0.f, SX, SY);
-	const float PW = FMath::Min(SX - 40.f, 1180.f * U), PH = FMath::Min(SY - 40.f, 770.f * U);
-	const float PX = (SX - PW) * 0.5f, PY = (SY - PH) * 0.5f;
-	DrawRect(Panel, PX, PY, PW, PH);
-	auto Frame = [&](float X, float Y, float W, float H, const FLinearColor& C, float T)
-	{
-		DrawLine(X, Y, X + W, Y, C, T); DrawLine(X, Y + H, X + W, Y + H, C, T);
-		DrawLine(X, Y, X, Y + H, C, T); DrawLine(X + W, Y, X + W, Y + H, C, T);
-	};
-	Frame(PX, PY, PW, PH, Edge, 2.f);
-	const float TS = FMath::Max(0.8f, 1.2f * U);
-	DrawText(TEXT("INVENTAR"), Accent, PX + 24.f * U, PY + 16.f * U, Font, TS * 1.3f);
+	const FLinearColor Panel(0.11f, 0.12f, 0.13f, 0.90f), Chip(1.f, 1.f, 1.f, 0.08f), ChipHover(1.f, 1.f, 1.f, 0.16f);
+	const FLinearColor Light(0.92f, 0.93f, 0.95f, 0.95f), Dark(0.10f, 0.11f, 0.12f, 0.98f);
+	const FLinearColor T1(0.95f, 0.96f, 0.97f, 0.98f), T2(0.72f, 0.75f, 0.78f, 0.95f), Row(1.f, 1.f, 1.f, 0.05f);
+	DrawRect(FLinearColor(0.f, 0.f, 0.f, 0.45f), 0.f, 0.f, SX, SY);
+	const float PW = FMath::Min(SX - 40.f, 1100.f * U), PH = FMath::Min(SY - 40.f, 720.f * U);
+	const float PX = (SX - PW) * 0.5f, PY = (SY - PH) * 0.5f, Pd = 28.f * U;
+	RoundRect(PX, PY, PW, PH, 18.f * U, Panel);
+	Txt(TEXT("Inventar"), PX + Pd, PY + Pd - 4.f * U, 0, 24.f * U, T1);
 
 	float MX, MY;
 	const bool bClick = PollClick(MX, MY);
 	InvHover = -1;
 	const TArray<AWillow_CityCharacter::FInvEntry>& Inv = Hero->GetInventory();
-
-	// Waffen als Kacheln (3 pro Reihe), Gegenstaende darunter
-	const float CW = (PW * 0.62f - 40.f * U) / 3.f, CH = 164.f * U, GX = PX + 24.f * U;
-	float GY = PY + 70.f * U;
-	int32 Col = 0;
-	FString HoverDesc;
-	for (int32 i = 0; i < Inv.Num(); ++i)
-	{
-		const FWCItemDef* Def = WCFindItem(Inv[i].Id);
-		if (!Def || Def->Slot < 0) { continue; }
-		const float X = GX + Col * (CW + 10.f * U), Y = GY;
-		const bool bEquipped = Hero->GetEquippedIndex(Def->Slot) == i;
-		const bool bHover = MX >= X && MX <= X + CW && MY >= Y && MY <= Y + CH;
-		if (bHover) { InvHover = i; HoverDesc = Def->Desc; if (bClick) { Hero->EquipEntry(i); } }
-		DrawRect(bHover ? FLinearColor(0.12f, 0.1f, 0.06f, 0.9f) : FLinearColor(0.04f, 0.05f, 0.08f, 0.9f), X, Y, CW, CH);
-		Frame(X, Y, CW, CH, bEquipped ? Accent : Edge, bEquipped ? 2.5f : 1.f);
-		// Zeichnung der Waffe (aus Enes' Modell)
-		{ const float IH = FMath::Min(104.f * U, (CW - 60.f * U) * 0.5f); DrawUi(Def->Id, FVector2D(X + CW * 0.5f, Y + 8.f * U + IH * 0.5f), IH * 2.f, IH); }
-		DrawText(Def->Name, FLinearColor(1, 1, 1, 0.95f), X + 14.f * U, Y + 112.f * U, Small, TS);
-		const int32 Ammo = bEquipped ? Hero->GetAmmoInSlot(Def->Slot) : Inv[i].Ammo;
-		const int32 Res = bEquipped ? Hero->GetReserveInSlot(Def->Slot) : Inv[i].Reserve;
-		DrawText(FString::Printf(TEXT("%d/%d  |  %d"), Ammo, Def->Mag, Res), FLinearColor(0.8f, 0.85f, 0.9f, 0.9f), X + 14.f * U, Y + 136.f * U, Small, TS * 0.9f);
-		DrawText(FString::Printf(TEXT("[%d]"), Def->Slot + 1), bEquipped ? Accent : FLinearColor(1, 1, 1, 0.5f), X + CW - 34.f * U, Y + 8.f * U, Small, TS * 0.9f);
-		if (++Col >= 3) { Col = 0; GY += CH + 10.f * U; }
-	}
-	if (Col > 0) { GY += CH + 10.f * U; }
-
-	// Gegenstaende
-	GY += 10.f * U;
-	DrawText(TEXT("GEGENSTÄNDE"), Accent, GX, GY, Small, TS);
-	GY += 26.f * U;
-	bool bAnyItem = false;
-	for (int32 i = 0; i < Inv.Num(); ++i)
-	{
-		const FWCItemDef* Def = WCFindItem(Inv[i].Id);
-		if (!Def || Def->Slot >= 0) { continue; }
-		bAnyItem = true;
-		const bool bHover = MX >= GX && MX <= GX + 300.f * U && MY >= GY && MY <= GY + 24.f * U;
-		if (bHover) { HoverDesc = Def->Desc; }
-		if (UiTex(Def->Id)) { DrawUi(Def->Id, FVector2D(GX + 34.f * U, GY + 16.f * U), 92.f * U, 46.f * U); }
-		DrawText(FString::Printf(TEXT("%s  x%d"), Def->Name, Inv[i].Count), FLinearColor(1, 1, 1, 0.9f), GX + 84.f * U, GY + 6.f * U, Small, TS);
-		GY += 46.f * U;
-	}
-	if (!bAnyItem)
-	{
-		DrawText(TEXT("(noch nichts gefunden)"), FLinearColor(1, 1, 1, 0.4f), GX, GY, Small, TS);
-	}
-
-	// Rechte Spalte: USB-Sticks und Beschreibung
-	const float RX = PX + PW * 0.64f, RW = PW * 0.36f - 24.f * U;
-	float RY = PY + 70.f * U;
-	DrawText(TEXT("USB-STICKS"), Accent, RX, RY, Small, TS);
-	RY += 26.f * U;
-	if (AWCGameState* GS = GetWorld()->GetGameState<AWCGameState>())
-	{
-		DrawText(FString::Printf(TEXT("%d von %d gefunden"), GS->SticksFound, GS->SticksTotal), FLinearColor(1, 1, 1, 0.9f), RX, RY, Small, TS);
-		RY += 28.f * U;
-		for (int32 i = FMath::Max(0, GS->FoundFiles.Num() - 6); i < GS->FoundFiles.Num(); ++i)
-		{
-			FString Line = GS->FoundFiles[i];
-			if (Line.Len() > 46) { Line = Line.Left(44) + TEXT("..."); }
-			DrawText(Line, FLinearColor(0.75f, 0.8f, 0.85f, 0.85f), RX, RY, Small, TS * 0.85f);
-			RY += 22.f * U;
-		}
-	}
-	// Beschreibung
-	const float DY = PY + PH - 120.f * U;
-	DrawRect(FLinearColor(0.03f, 0.035f, 0.06f, 0.9f), RX, DY, RW, 90.f * U);
-	Frame(RX, DY, RW, 90.f * U, Edge, 1.f);
-	FString Desc = HoverDesc.IsEmpty() ? FString(TEXT("Waffe anklicken bzw. antippen zum Ausrüsten.")) : HoverDesc;
-	// einfacher Zeilenumbruch
-	TArray<FString> Words; Desc.ParseIntoArray(Words, TEXT(" "));
-	FString LineBuf; float LY = DY + 10.f * U;
-	for (const FString& W : Words)
-	{
-		const FString Test = LineBuf.IsEmpty() ? W : LineBuf + TEXT(" ") + W;
-		float TW, TH; GetTextSize(Test, TW, TH, Small, TS * 0.9f);
-		if (TW > RW - 20.f * U && !LineBuf.IsEmpty()) { DrawText(LineBuf, FLinearColor(1, 1, 1, 0.85f), RX + 10.f * U, LY, Small, TS * 0.9f); LY += 22.f * U; LineBuf = W; }
-		else { LineBuf = Test; }
-	}
-	if (!LineBuf.IsEmpty()) { DrawText(LineBuf, FLinearColor(1, 1, 1, 0.85f), RX + 10.f * U, LY, Small, TS * 0.9f); }
+	auto In = [&](float X, float Y, float W, float H) { return MX >= X && MX <= X + W && MY >= Y && MY <= Y + H; };
 
 	// Schliessen
-	const float BW = 200.f * U, BH = 44.f * U, BX = PX + PW - BW - 24.f * U, BY = PY + 14.f * U;
-	const bool bHoverClose = MX >= BX && MX <= BX + BW && MY >= BY && MY <= BY + BH;
-	DrawRect(bHoverClose ? FLinearColor(0.25f, 0.18f, 0.05f, 0.9f) : FLinearColor(0.04f, 0.05f, 0.08f, 0.9f), BX, BY, BW, BH);
-	Frame(BX, BY, BW, BH, bHoverClose ? Accent : Edge, 1.5f);
-	float CWt, CHt; GetTextSize(TEXT("Schließen  (I)"), CWt, CHt, Small, TS);
-	DrawText(TEXT("Schließen  (I)"), FLinearColor(1, 1, 1, 0.9f), BX + (BW - CWt) * 0.5f, BY + (BH - CHt) * 0.5f, Small, TS);
-	if (bClick && bHoverClose)
 	{
-		SetInventory(false);
+		const FString L(TEXT("Schließen  (I)")); const FVector2D S = TxtSize(L, 0, 13.f * U);
+		const float W = S.X + 28.f * U, H = 34.f * U, X = PX + PW - Pd - W, Y = PY + Pd - 6.f * U;
+		const bool bH = In(X, Y, W, H);
+		RoundRect(X, Y, W, H, 10.f * U, bH ? ChipHover : Chip);
+		Txt(L, X + 14.f * U, Y + (H - S.Y) * 0.5f, 0, 13.f * U, T1);
+		if (bClick && bH) { SetInventory(false); return; }
+	}
+	// Reiter
+	static const TCHAR* TabNames[4] = { TEXT("Waffen"), TEXT("Munition"), TEXT("Sammelstücke"), TEXT("Gegenstände") };
+	float TX = PX + Pd; const float TY = PY + Pd + 44.f * U;
+	for (int32 t = 0; t < 4; ++t)
+	{
+		const FVector2D S = TxtSize(TabNames[t], 0, 14.f * U); const float W = S.X + 32.f * U, H = 36.f * U;
+		const bool bH = In(TX, TY, W, H);
+		RoundRect(TX, TY, W, H, H * 0.5f, InvTab == t ? Light : (bH ? ChipHover : Chip));
+		Txt(TabNames[t], TX + 16.f * U, TY + (H - S.Y) * 0.5f, 0, 14.f * U, InvTab == t ? Dark : T1);
+		if (bClick && bH) { InvTab = t; }
+		TX += W + 8.f * U;
+	}
+	const float CX0 = PX + Pd, CY0 = TY + 36.f * U + 22.f * U, CW = PW - 2.f * Pd;
+	FString HoverDesc;
+	auto IsAmmo = [](const FWCItemDef* D) { return D && (FName(D->Id) == FName(TEXT("ShellBox")) || FName(D->Id) == FName(TEXT("AmmoBox"))); };
+	auto WeaponAmmo = [&](int32 i, const FWCItemDef* Def, int32& Ammo, int32& Res)
+	{
+		const bool bEq = Hero->GetEquippedIndex(Def->Slot) == i;
+		Ammo = bEq ? Hero->GetAmmoInSlot(Def->Slot) : Inv[i].Ammo;
+		Res = bEq ? Hero->GetReserveInSlot(Def->Slot) : Inv[i].Reserve;
+	};
+
+	if (InvTab == 0)
+	{
+		// Waffen als Kacheln (3 pro Reihe)
+		const float TW = (CW - 24.f * U) / 3.f, TH = 170.f * U;
+		float GY = CY0; int32 Col = 0; bool bAny = false;
+		for (int32 i = 0; i < Inv.Num(); ++i)
+		{
+			const FWCItemDef* Def = WCFindItem(Inv[i].Id);
+			if (!Def || Def->Slot < 0) { continue; }
+			bAny = true;
+			const float X = CX0 + Col * (TW + 12.f * U), Y = GY;
+			const bool bEq = Hero->GetEquippedIndex(Def->Slot) == i, bH = In(X, Y, TW, TH);
+			if (bH) { InvHover = i; HoverDesc = Def->Desc; if (bClick) { Hero->EquipEntry(i); } }
+			if (bEq) { RoundRect(X - 2.f * U, Y - 2.f * U, TW + 4.f * U, TH + 4.f * U, 14.f * U, Light); }
+			RoundRect(X, Y, TW, TH, 12.f * U, bH ? FLinearColor(0.21f, 0.22f, 0.24f, 0.97f) : FLinearColor(0.16f, 0.17f, 0.18f, 0.97f));
+			{ const float IH = FMath::Min(100.f * U, (TW - 60.f * U) * 0.5f); DrawUi(Def->Id, FVector2D(X + TW * 0.5f, Y + 10.f * U + IH * 0.5f), IH * 2.f, IH); }
+			Txt(Def->Name, X + 14.f * U, Y + TH - 54.f * U, 0, 14.f * U, T1);
+			int32 Ammo, Res; WeaponAmmo(i, Def, Ammo, Res);
+			Txt(FString::Printf(TEXT("%d / %d  |  %d"), Ammo, Def->Mag, Res), X + 14.f * U, Y + TH - 30.f * U, 0, 12.f * U, T2);
+			Txt(FString::Printf(TEXT("%d"), Def->Slot + 1), X + TW - 24.f * U, Y + 10.f * U, 0, 12.f * U, bEq ? T1 : T2);
+			if (++Col >= 3) { Col = 0; GY += TH + 12.f * U; }
+		}
+		if (!bAny) { Txt(TEXT("Noch keine Waffen"), CX0, CY0, 0, 14.f * U, T2); }
+	}
+	else if (InvTab == 1)
+	{
+		// Munition: je Waffe Magazin und Reserve, darunter Munitionskisten mit Menge
+		const float RH = 44.f * U, C1 = CX0 + CW * 0.50f, C2 = CX0 + CW * 0.72f;
+		float Y = CY0;
+		Txt(TEXT("Waffe"), CX0 + 16.f * U, Y, 0, 12.f * U, T2); Txt(TEXT("Magazin"), C1, Y, 0, 12.f * U, T2); Txt(TEXT("Reserve"), C2, Y, 0, 12.f * U, T2);
+		Y += 24.f * U;
+		for (int32 i = 0; i < Inv.Num(); ++i)
+		{
+			const FWCItemDef* Def = WCFindItem(Inv[i].Id);
+			if (!Def || Def->Slot < 0) { continue; }
+			int32 Ammo, Res; WeaponAmmo(i, Def, Ammo, Res);
+			RoundRect(CX0, Y, CW, RH, 10.f * U, Row);
+			const float TyY = Y + (RH - 14.f * U * 1.3f) * 0.5f;
+			Txt(Def->Name, CX0 + 16.f * U, TyY, 0, 14.f * U, T1);
+			Txt(FString::Printf(TEXT("%d / %d"), Ammo, Def->Mag), C1, TyY, 0, 14.f * U, T1);
+			Txt(FString::Printf(TEXT("%d"), Res), C2, TyY, 0, 14.f * U, Res == 0 ? FLinearColor(0.95f, 0.42f, 0.38f, 0.98f) : T1);
+			if (In(CX0, Y, CW, RH)) { HoverDesc = Def->Desc; }
+			Y += RH + 6.f * U;
+		}
+		Y += 14.f * U;
+		Txt(TEXT("Munitionskisten"), CX0 + 16.f * U, Y, 0, 12.f * U, T2); Txt(TEXT("Menge"), C2, Y, 0, 12.f * U, T2);
+		Y += 24.f * U;
+		bool bAny = false;
+		for (int32 i = 0; i < Inv.Num(); ++i)
+		{
+			const FWCItemDef* Def = WCFindItem(Inv[i].Id);
+			if (!IsAmmo(Def)) { continue; }
+			bAny = true;
+			RoundRect(CX0, Y, CW, RH, 10.f * U, Row);
+			const float TyY = Y + (RH - 14.f * U * 1.3f) * 0.5f;
+			Txt(Def->Name, CX0 + 16.f * U, TyY, 0, 14.f * U, T1);
+			Txt(FString::Printf(TEXT("× %d"), Inv[i].Count), C2, TyY, 0, 14.f * U, T1);
+			if (In(CX0, Y, CW, RH)) { HoverDesc = Def->Desc; }
+			Y += RH + 6.f * U;
+		}
+		if (!bAny) { Txt(TEXT("Keine Munitionskisten"), CX0 + 16.f * U, Y, 0, 14.f * U, T2); }
+	}
+	else if (InvTab == 2)
+	{
+		// Sammelstuecke: USB-Sticks
+		float Y = CY0;
+		if (AWCGameState* GS = GetWorld()->GetGameState<AWCGameState>())
+		{
+			Txt(TEXT("USB-Sticks"), CX0, Y, 0, 12.f * U, T2); Y += 22.f * U;
+			Txt(FString::Printf(TEXT("%d von %d gefunden"), GS->SticksFound, GS->SticksTotal), CX0, Y, 0, 22.f * U, T1); Y += 44.f * U;
+			const float RH = 36.f * U;
+			for (int32 i = FMath::Max(0, GS->FoundFiles.Num() - 8); i < GS->FoundFiles.Num(); ++i)
+			{
+				FString Line = GS->FoundFiles[i];
+				if (Line.Len() > 80) { Line = Line.Left(78) + TEXT("..."); }
+				RoundRect(CX0, Y, CW, RH, 10.f * U, Row);
+				Txt(Line, CX0 + 16.f * U, Y + (RH - 13.f * U * 1.3f) * 0.5f, 0, 13.f * U, T1);
+				Y += RH + 6.f * U;
+			}
+			if (GS->FoundFiles.Num() == 0) { Txt(TEXT("Noch nichts gefunden"), CX0, Y, 0, 14.f * U, T2); }
+		}
+	}
+	else
+	{
+		// Gegenstaende (ohne Munition) mit Menge
+		const float RH = 56.f * U, C2 = CX0 + CW * 0.72f;
+		float Y = CY0; bool bAny = false;
+		Txt(TEXT("Gegenstand"), CX0 + 16.f * U, Y, 0, 12.f * U, T2); Txt(TEXT("Menge"), C2, Y, 0, 12.f * U, T2); Y += 24.f * U;
+		for (int32 i = 0; i < Inv.Num(); ++i)
+		{
+			const FWCItemDef* Def = WCFindItem(Inv[i].Id);
+			if (!Def || Def->Slot >= 0 || IsAmmo(Def)) { continue; }
+			bAny = true;
+			RoundRect(CX0, Y, CW, RH, 10.f * U, Row);
+			if (UiTex(Def->Id)) { DrawUi(Def->Id, FVector2D(CX0 + 54.f * U, Y + RH * 0.5f), 92.f * U, 46.f * U); }
+			Txt(Def->Name, CX0 + 112.f * U, Y + (RH - 14.f * U * 1.3f) * 0.5f, 0, 14.f * U, T1);
+			Txt(FString::Printf(TEXT("× %d"), Inv[i].Count), C2, Y + (RH - 14.f * U * 1.3f) * 0.5f, 0, 14.f * U, T1);
+			if (In(CX0, Y, CW, RH)) { HoverDesc = Def->Desc; }
+			Y += RH + 6.f * U;
+		}
+		if (!bAny) { Txt(TEXT("Noch nichts gefunden"), CX0 + 16.f * U, Y, 0, 14.f * U, T2); }
+	}
+
+	// Beschreibung unten
+	{
+		const float DH = 64.f * U, DY = PY + PH - Pd - DH;
+		RoundRect(CX0, DY, CW, DH, 12.f * U, Row);
+		const FString Desc = HoverDesc.IsEmpty() ? FString(InvTab == 0 ? TEXT("Waffe anklicken bzw. antippen zum Ausrüsten.") : TEXT("")) : HoverDesc;
+		TArray<FString> Words; Desc.ParseIntoArray(Words, TEXT(" "));
+		FString LineBuf; float LY = DY + 10.f * U;
+		for (const FString& W : Words)
+		{
+			const FString Test = LineBuf.IsEmpty() ? W : LineBuf + TEXT(" ") + W;
+			if (TxtSize(Test, 0, 13.f * U).X > CW - 28.f * U && !LineBuf.IsEmpty()) { Txt(LineBuf, CX0 + 14.f * U, LY, 0, 13.f * U, T1); LY += 20.f * U; LineBuf = W; }
+			else { LineBuf = Test; }
+		}
+		if (!LineBuf.IsEmpty()) { Txt(LineBuf, CX0 + 14.f * U, LY, 0, 13.f * U, T1); }
 	}
 }
 
@@ -2099,18 +2177,7 @@ void AWCHUD::SetPauseMenu(bool bOpen)
 void AWCHUD::DrawPauseMenu(float SX, float SY, float U)
 {
 	APlayerController* PC = PlayerOwner;
-	UFont* Font = GEngine->GetLargeFont();
-	DrawRect(FLinearColor(0.f, 0.01f, 0.03f, 0.7f), 0.f, 0.f, SX, SY);
-	Txt(TEXT("PAUSE"), SX * 0.5f, SY * 0.22f, TitleKind(), 40.f * U, FLinearColor(1.f, 0.80f, 0.42f, 1.f), true, true);
-
-	const bool bTouchForced = CVarWCTouchUI.GetValueOnGameThread() > 0;
-	const FString TouchLabel = FString::Printf(TEXT("Touch-Steuerung: %s"),
-		CVarWCTouchUI.GetValueOnGameThread() < 0 ? TEXT("Automatisch") : (bTouchForced ? TEXT("An") : TEXT("Aus")));
-	const FString Items[] = { TEXT("Weiter"), TEXT("Einstellungen"), TEXT("Hauptmenü"), TEXT("Beenden") };
-	const float W = 400.f * U, H = 58.f * U, Gap = 16.f * U;
-	const float X0 = (SX - W) * 0.5f;
-	float Y = SY * 0.34f;
-
+	MenuStyle = 1;
 	// Maus oder Finger
 	float MX = -1.f, MY = -1.f;
 	bool bClick = false;
@@ -2126,14 +2193,42 @@ void AWCHUD::DrawPauseMenu(float SX, float SY, float U)
 			Fingers[f].bDown = bPressed;
 		}
 	}
+	// Pause = Handy: der Spieler zieht sein Handy raus, das Menue ist der Bildschirm
+	float PIX, PIY, PIW, PIH;
+	DrawPhoneFrame(SX, SY, U, WCClockStr(GetWorld()), PIX, PIY, PIW, PIH);
+	const FLinearColor Light(0.95f, 0.96f, 0.97f, 1.f), White(1.f, 1.f, 1.f, 1.f);
+	Txt(TEXT("Pause"), PIX, PIY, 0, PIW * 0.085f, Light);
+	struct FApp { const TCHAR* Name; FLinearColor Col; };
+	const FApp Apps[4] = { { TEXT("Weiter"), SRgb(0.20f, 0.72f, 0.42f) }, { TEXT("Einstellungen"), SRgb(0.55f, 0.58f, 0.63f) }, { TEXT("Hauptmenü"), SRgb(0.26f, 0.52f, 0.95f) }, { TEXT("Beenden"), SRgb(0.90f, 0.35f, 0.32f) } };
+	auto Tri = [&](const FVector2D& A, const FVector2D& B, const FVector2D& C2)
+	{
+		TArray<FCanvasUVTri> T; FCanvasUVTri Tr; Tr.V0_Pos = A; Tr.V1_Pos = B; Tr.V2_Pos = C2; Tr.V0_Color = Tr.V1_Color = Tr.V2_Color = White; T.Add(Tr);
+		FCanvasTriangleItem It(T, GWhiteTexture); It.BlendMode = SE_BLEND_Translucent; Canvas->DrawItem(It);
+	};
 	PauseHover = -1;
 	int32 Clicked = -1;
+	float Y = PIY + PIW * 0.18f;
+	const float RH = PIW * 0.19f, Gp = PIW * 0.035f;
 	for (int32 i = 0; i < 4; ++i)
 	{
-		if (MenuButton(Items[i], X0, Y, W, H, MX, MY, bClick, U)) { Clicked = i; }
-		Y += H + Gap;
+		const bool bH = MX >= PIX && MX <= PIX + PIW && MY >= Y && MY <= Y + RH;
+		RoundRect(PIX, Y, PIW, RH, RH * 0.28f, bH ? FLinearColor(1.f, 1.f, 1.f, 0.18f) : FLinearColor(1.f, 1.f, 1.f, 0.08f));
+		const float Sq = RH * 0.62f; const FVector2D IC(PIX + RH * 0.19f + Sq * 0.5f, Y + RH * 0.5f); const float S = Sq * 0.5f, Th = FMath::Max(2.f, S * 0.12f);
+		RoundRect(IC.X - S, IC.Y - S, Sq, Sq, Sq * 0.26f, Apps[i].Col);
+		if (i == 0) { Tri(IC + FVector2D(-S * 0.30f, -S * 0.45f), IC + FVector2D(-S * 0.30f, S * 0.45f), IC + FVector2D(S * 0.48f, 0.f)); }
+		else if (i == 1)
+		{
+			DrawRing(IC, S * 0.42f, White, Th, 24); DrawDisc(IC, S * 0.16f, White, 16);
+			for (int32 k = 0; k < 8; ++k) { const float A = k * PI / 4.f; DrawLine(IC.X + FMath::Cos(A) * S * 0.50f, IC.Y + FMath::Sin(A) * S * 0.50f, IC.X + FMath::Cos(A) * S * 0.72f, IC.Y + FMath::Sin(A) * S * 0.72f, White, Th); }
+		}
+		else if (i == 2) { Tri(IC + FVector2D(-S * 0.72f, -S * 0.05f), IC + FVector2D(S * 0.72f, -S * 0.05f), IC + FVector2D(0.f, -S * 0.72f)); DrawRect(White, IC.X - S * 0.46f, IC.Y - S * 0.05f, S * 0.92f, S * 0.66f); }
+		else { DrawRing(IC, S * 0.48f, White, Th, 24); DrawLine(IC.X, IC.Y - S * 0.78f, IC.X, IC.Y - S * 0.10f, White, Th); }
+		const float Sz = RH * 0.30f;
+		Txt(Apps[i].Name, PIX + RH * 0.19f + Sq + RH * 0.26f, Y + RH * 0.5f - TxtSize(Apps[i].Name, 0, Sz).Y * 0.5f, 0, Sz, Light);
+		if (bH && bClick) { Clicked = i; }
+		Y += RH + Gp;
 	}
-	DrawCenteredText(TEXT("ESC: weiterspielen"), Y + 10.f * U, FLinearColor(1, 1, 1, 0.5f), FMath::Max(0.7f, U));
+	Txt(TEXT("ESC: weiterspielen"), PIX + PIW * 0.5f, PIY + PIH + PIW * 0.005f, 0, PIW * 0.032f, FLinearColor(1.f, 1.f, 1.f, 0.45f), true);
 
 	if (Clicked == 0)
 	{
@@ -2195,7 +2290,7 @@ void AWCHUD::DrawHUD()
 	if (bTouchEdit) { DrawTouchEdit(SX, SY, SY / 1080.f); return; }
 	if (bFullMap) { DrawFullMap(SX, SY, SY / 1080.f * FMath::Min(WCTextScale(), 1.3f)); return; }
 	DrawStory(SX, SY, SY / 1080.f * WCTextScale());
-	if (!bInventory) { DrawMinimap(SX, SY); }
+	// Minimap entfernt (Karte weiter ueber Taste M)
 	// Karte: Taste M, am Mac auch Klick auf die Minimap
 	if (PlayerOwner && !bInventory)
 	{
@@ -2228,15 +2323,24 @@ void AWCHUD::DrawHUD()
 	// Uhr oben rechts; Fund-Meldung in der Mitte
 	if (AWCGameState* GS = GetWorld()->GetGameState<AWCGameState>())
 	{
-		// Uhrzeit (klein, oben rechts)
+		// Uhrzeit (klein, oben rechts, links neben den Knoepfen)
 		if (const AWCWorld* Wo = WCOrte::Haupt(GetWorld()))
 		{
 			const int32 Min = FMath::FloorToInt(FMath::Max(0.f, Wo->GetHour()) * 60.f) % 1440;
 			const FString T = FString::Printf(TEXT("%02d:%02d"), Min / 60, Min % 60);
-			float W, H; GetTextSize(T, W, H, Font, UI * 1.15f);
-			const float CY = 32.f * UI;
-			DrawText(T, FLinearColor(0, 0, 0, 0.6f), SX - W - 38.f * UI - SafeX + 2.f, CY + 2.f, Font, UI * 1.15f);
-			DrawText(T, FLinearColor(0.95f, 0.9f, 0.75f, 0.95f), SX - W - 38.f * UI - SafeX, CY, Font, UI * 1.15f);
+			const float U0 = SY / 1080.f, Sz = 12.f * UI;
+			const FVector2D TS = TxtSize(T, 0, Sz);
+			const float Rt = SX - SafeX - (IsTouchUIEnabled() ? 290.f : 100.f) * U0, CY = 56.f * U0;
+			RoundRect(Rt - TS.X - 20.f * UI, CY - 15.f * UI, TS.X + 20.f * UI, 30.f * UI, 9.f * UI, FLinearColor(0.11f, 0.12f, 0.13f, 0.55f));
+			Txt(T, Rt - TS.X - 10.f * UI, CY - TS.Y * 0.5f, 0, Sz, FLinearColor(0.95f, 0.96f, 0.97f, 0.95f));
+			if (!IsTouchUIEnabled() && Cast<AWillow_CityCharacter>(GetOwningPawn()))
+			{
+				// PC: kleines Rucksack-Symbol mit Tastenhinweis (Inventar: Taste I)
+				const FVector2D BC(SX - SafeX - 56.f * U0, CY); const float BR = 24.f * U0;
+				RoundRect(BC.X - BR, BC.Y - BR, BR * 2.f, BR * 2.f, BR * 0.32f, FLinearColor(0.11f, 0.12f, 0.13f, 0.55f));
+				DrawIcon(TEXT("Bag"), BC, BR * 0.48f, FLinearColor(0.95f, 0.96f, 0.97f, 0.92f), nullptr);
+				Txt(TEXT("I"), BC.X + BR * 0.38f, BC.Y + BR * 0.22f, 0, 9.f * UI, FLinearColor(0.80f, 0.82f, 0.85f, 0.9f));
+			}
 		}
 
 		const float Age = GetWorld()->GetTimeSeconds() - GS->LastFindLocalTime;
@@ -2364,7 +2468,7 @@ void AWCHUD::DrawDeath(AWillow_CityCharacter* Hero, float SX, float SY, float UI
 		if (PlayerOwner) { PlayerOwner->SetShowMouseCursor(true); }
 		const bool bClick = PollClick(MX, MY);
 		const bool bHover = MX >= BX && MX <= BX + BW && MY >= BY && MY <= BY + BH;
-		DrawRect(bHover ? FLinearColor(0.35f, 0.08f, 0.05f, 0.95f) : FLinearColor(0.1f, 0.03f, 0.03f, 0.9f), BX, BY, BW, BH);
+		RoundRect(BX, BY, BW, BH, 14.f * UI, bHover ? FLinearColor(1.f, 1.f, 1.f, 0.22f) : FLinearColor(0.11f, 0.12f, 0.13f, 0.85f));
 		float TW, TH; GetTextSize(TEXT("NOCHMAL"), TW, TH, Large, UI);
 		DrawText(TEXT("NOCHMAL"), FLinearColor(1, 1, 1, 0.95f), BX + (BW - TW) * 0.5f, BY + (BH - TH) * 0.5f, Large, UI);
 		if (bClick && bHover)
@@ -2402,27 +2506,29 @@ void AWCHUD::DrawWeapon(AWillow_CityCharacter* Hero, float SX, float SY, float U
 		DrawLine(CX - 14.f * UI, CY + 14.f * UI, CX - 6.f * UI, CY + 6.f * UI, FLinearColor(1, 0.3f, 0.2f, A), 2.f);
 		DrawLine(CX + 14.f * UI, CY + 14.f * UI, CX + 6.f * UI, CY + 6.f * UI, FLinearColor(1, 0.3f, 0.2f, A), 2.f);
 	}
-	// Waffe unten rechts: Zeichnung, Name, Munition (im Touch-Layout links neben den Knoepfen)
-	const bool bTouch = IsTouchUIEnabled();
-	if (bTouch) { UI *= 0.68f; }   // im Touch-Layout kleiner und oben rechts unter den Knoepfen, damit nichts ueberdeckt wird
-	const float CW = 310.f * UI, CH = 214.f * UI;
-	const float X0 = (bTouch ? SX - CW - 40.f * (SY / 1080.f) : SX - CW - 28.f * UI) - SafeX, Y0 = bTouch ? 222.f * (SY / 1080.f) : SY - CH - 24.f * UI;
-	DrawRect(FLinearColor(0.015f, 0.02f, 0.04f, 0.68f), X0, Y0, CW, CH);
-	DrawRect(FLinearColor(1.f, 0.78f, 0.35f, 0.75f), X0, Y0, 4.f * UI, CH);
-	const FName Eq = EquippedId(Hero);
-	if (UiTex(Eq.ToString())) { const float IW = CW * 0.80f; DrawUi(Eq.ToString(), FVector2D(X0 + CW * 0.5f, Y0 + 70.f * UI), IW, IW * 0.5f); }
-	float W, H;
-	const FString WName = Hero->GetWeaponName();
-	GetTextSize(WName, W, H, Font, UI * 1.15f);
-	DrawText(WName, FLinearColor(0.92f, 0.94f, 0.96f, 0.95f), X0 + 18.f * UI, Y0 + CH - 72.f * UI, Font, UI * 1.15f);
-	const FString Ammo = Hero->IsReloading() ? FString(TEXT("Nachladen")) : FString::Printf(TEXT("%d/%d | %d"), Hero->GetAmmo(), Hero->GetMagSize(), Hero->GetReserveAmmo());
-	GetTextSize(Ammo, W, H, Font, UI * 1.4f);
-	const float X = X0 + 18.f * UI, Y = Y0 + CH - 42.f * UI;
-	DrawText(Ammo, FLinearColor(0, 0, 0, 0.6f), X + 2.f, Y + 2.f, Font, UI * 1.4f);
-	DrawText(Ammo, Hero->GetAmmo() == 0 ? FLinearColor(1.f, 0.4f, 0.3f, 0.95f) : FLinearColor(1.f, 0.9f, 0.65f, 0.95f), X, Y, Font, UI * 1.4f);
-	if (Hero->IsReloading())
+	// Waffe: kleines graues Panel oben rechts unter den Knoepfen (Name klein, Munition gross)
 	{
-		DrawReloadSpinner(FVector2D(X0 + CW - 34.f * UI, Y0 + 30.f * UI), 16.f * UI, Hero->GetReloadProgress());
+		const float U0 = SY / 1080.f;
+		const bool bR = Hero->IsReloading();
+		const bool bHasMag = Hero->GetMagSize() > 0;
+		const FString WName = Hero->GetWeaponName();
+		const FString Cur = bR ? FString(TEXT("Nachladen")) : FString::Printf(TEXT("%d"), Hero->GetAmmo());
+		const FString Rest = (bR || !bHasMag) ? FString() : FString::Printf(TEXT("/ %d  |  %d"), Hero->GetMagSize(), Hero->GetReserveAmmo());
+		const float NS = 11.f * UI, CSz = (bR ? 14.f : 22.f) * UI, RS = 12.f * UI, Pd = 12.f * UI;
+		const FVector2D NSz = TxtSize(WName, 0, NS), CS = TxtSize(Cur, 0, CSz), RSz = TxtSize(Rest, 0, RS);
+		const float AmmoW = bHasMag ? CS.X + (Rest.IsEmpty() ? 0.f : 8.f * UI + RSz.X) + (bR ? 28.f * UI : 0.f) : 0.f;
+		const float W = FMath::Max(120.f * UI, FMath::Max(NSz.X, AmmoW) + 2.f * Pd);
+		const float H = bHasMag ? NSz.Y + CS.Y + 2.f * Pd - 2.f * UI : NSz.Y + 2.f * Pd;
+		const float X0 = SX - SafeX - 24.f * U0 - W, Y0 = 96.f * U0;
+		RoundRect(X0, Y0, W, H, 12.f * UI, FLinearColor(0.11f, 0.12f, 0.13f, 0.55f));
+		Txt(WName, X0 + Pd, Y0 + Pd - 2.f * UI, 0, NS, FLinearColor(0.72f, 0.75f, 0.78f, 0.95f));
+		if (bHasMag)
+		{
+			const float AY = Y0 + Pd - 2.f * UI + NSz.Y;
+			Txt(Cur, X0 + Pd, AY, 0, CSz, (!bR && Hero->GetAmmo() == 0) ? FLinearColor(0.95f, 0.42f, 0.38f, 0.98f) : FLinearColor(0.95f, 0.96f, 0.97f, 0.98f));
+			if (!Rest.IsEmpty()) { Txt(Rest, X0 + Pd + CS.X + 8.f * UI, AY + CS.Y - RSz.Y - 2.f * UI, 0, RS, FLinearColor(0.72f, 0.75f, 0.78f, 0.95f)); }
+		}
+		if (bR) { DrawReloadSpinner(FVector2D(X0 + W - 22.f * UI, Y0 + H - 22.f * UI), 8.f * UI, Hero->GetReloadProgress()); }
 	}
 }
 
@@ -2509,17 +2615,17 @@ void AWCHUD::LayoutTouch(float SX, float SY, float U, bool bCar)
 	struct FDef { const TCHAR* Id; float X; float Y; float R; };
 	// zu Fuss: 0 Schiessen, 1 Zielen, 2 Springen/Klettern, 3 Interagieren, 4 Nachladen, 5 Sprint, ...
 	const FDef Foot[] = {
-		{ TEXT("Fire"),     SX - 215.f * U, SY - 250.f * U, 100.f * U },
-		{ TEXT("Aim"),      SX - 420.f * U, SY - 150.f * U, 66.f * U },
-		{ TEXT("Jump"),     SX - 105.f * U, SY - 455.f * U, 66.f * U },
-		{ TEXT("Interact"), SX - 460.f * U, SY - 345.f * U, 60.f * U },
-		{ TEXT("Reload"),   SX - 290.f * U, SY - 470.f * U, 50.f * U },
-		{ TEXT("Sprint"),   300.f * U,      SY - 420.f * U, 50.f * U },
-		{ TEXT("Weapon"),   SX - 120.f * U, 150.f * U,      48.f * U },
-		{ TEXT("Bag"),      SX - 240.f * U, 150.f * U,      48.f * U },
-		{ TEXT("Melee"),    SX - 590.f * U, SY - 440.f * U, 54.f * U },
-		{ TEXT("Bandage"),  SX - 360.f * U, 150.f * U,      48.f * U },
-		{ TEXT("Menu"),     SX - 480.f * U, 150.f * U,      42.f * U },
+		{ TEXT("Fire"),     SX - 150.f * U, SY - 170.f * U, 84.f * U },
+		{ TEXT("Aim"),      SX - 335.f * U, SY - 110.f * U, 52.f * U },
+		{ TEXT("Jump"),     SX - 95.f * U,  SY - 340.f * U, 40.f * U },
+		{ TEXT("Interact"), SX - 220.f * U, SY - 355.f * U, 38.f * U },
+		{ TEXT("Reload"),   SX - 310.f * U, SY - 265.f * U, 44.f * U },
+		{ TEXT("Sprint"),   SX - 345.f * U, SY - 385.f * U, 44.f * U },
+		{ TEXT("Weapon"),   SX - 248.f * U, 56.f * U,       24.f * U },
+		{ TEXT("Bag"),      SX - 120.f * U, 56.f * U,       24.f * U },
+		{ TEXT("Melee"),    SX - 410.f * U, SY - 235.f * U, 36.f * U },
+		{ TEXT("Bandage"),  SX - 184.f * U, 56.f * U,       24.f * U },
+		{ TEXT("Menu"),     SX - 56.f * U,  56.f * U,       24.f * U },
 	};
 	// im Auto: Gas, Bremse (im Stand rueckwaerts), Handbremse, Licht, Nebel, Sirene, Aussteigen, Menue
 	const FDef Drive[] = {
@@ -2802,10 +2908,11 @@ void AWCHUD::DrawIcon(FName Id, const FVector2D& C, float S, const FLinearColor&
 	}
 	else if (Id == TEXT("Bag"))
 	{
-		// Tasche: Koerper, Klappe, Henkel
-		Rect(-0.6f, -0.2f, 1.2f, 0.8f);
-		Line(-0.6f, -0.2f, 0.6f, -0.2f);
-		Line(-0.25f, -0.2f, -0.25f, -0.55f); Line(-0.25f, -0.55f, 0.25f, -0.55f); Line(0.25f, -0.55f, 0.25f, -0.2f);
+		// Rucksack: Koerper, Klappe, Henkel, Vordertasche
+		Line(-0.5f, -0.2f, -0.5f, 0.65f); Line(0.5f, -0.2f, 0.5f, 0.65f); Line(-0.5f, 0.65f, 0.5f, 0.65f);
+		Line(-0.5f, -0.2f, -0.34f, -0.6f); Line(-0.34f, -0.6f, 0.34f, -0.6f); Line(0.34f, -0.6f, 0.5f, -0.2f);
+		Line(-0.15f, -0.6f, -0.15f, -0.82f); Line(-0.15f, -0.82f, 0.15f, -0.82f); Line(0.15f, -0.82f, 0.15f, -0.6f);
+		Line(-0.3f, 0.18f, 0.3f, 0.18f); Line(-0.3f, 0.18f, -0.3f, 0.5f); Line(0.3f, 0.18f, 0.3f, 0.5f); Line(-0.3f, 0.5f, 0.3f, 0.5f);
 	}
 	else if (Id == TEXT("Melee"))
 	{
@@ -2867,11 +2974,12 @@ void AWCHUD::DrawButtonLabel(const FString& Text, const FVector2D& C, float R, c
 void AWCHUD::DrawTouch(AWillow_CityCharacter* Hero, float SX, float SY, float U, float Dt)
 {
 	AWCCar* Car = Cast<AWCCar>(GetOwningPawn());
-	// Computer-Look: dunkelgruener Grund, gedaempftes Neon (blendet nicht), aktiv = heller
-	const FLinearColor Fill(0.005f, 0.03f, 0.015f, 0.5f);
-	const FLinearColor Outline(0.22f, 0.86f, 0.5f, 0.72f);
-	const FLinearColor Icon(0.42f, 1.f, 0.64f, 0.92f);
-	const FLinearColor Accent(0.7f, 1.f, 0.8f, 1.f);
+	// Neuer Stil: graue, halbtransparente Flaechen, weisse Symbole, aktiv = hell gefuellt
+	const FLinearColor Fill(0.11f, 0.12f, 0.13f, 0.5f);
+	const FLinearColor Outline(1.f, 1.f, 1.f, 0.12f);
+	const FLinearColor Icon(0.95f, 0.96f, 0.97f, 0.92f);
+	const FLinearColor Accent(1.f, 1.f, 1.f, 1.f);
+	const FLinearColor Dark(0.10f, 0.11f, 0.12f, 0.95f);
 
 	// Laufstick (im Auto: Lenkung links/rechts). Fest: immer am selben Platz
 	const FVector2D SC = bStickActive ? StickCenter : StickRest;
@@ -2881,8 +2989,7 @@ void AWCHUD::DrawTouch(AWillow_CityCharacter* Hero, float SX, float SY, float U,
 	if (Car) { DrawLine(SC.X - StickRadius * 0.8f, SC.Y, SC.X + StickRadius * 0.8f, SC.Y, FLinearColor(1, 1, 1, 0.2f), 2.f); }
 	else { DrawRing(SC, StickRadius * 0.55f, FLinearColor(Outline.R, Outline.G, Outline.B, 0.15f * StickA), 1.f, 32); }
 	const FVector2D Thumb = SC + FVector2D(StickVector.X, Car ? 0.f : StickVector.Y) * StickRadius * 0.72f;
-	DrawDisc(Thumb, StickRadius * 0.4f, FLinearColor(0.15f, 0.7f, 0.38f, 0.22f * StickA + 0.1f));
-	DrawRing(Thumb, StickRadius * 0.4f, FLinearColor(Icon.R, Icon.G, Icon.B, 0.75f * StickA), FMath::Max(1.5f, 2.f * U), 32);
+	DrawDisc(Thumb, StickRadius * 0.4f, FLinearColor(0.90f, 0.92f, 0.94f, 0.35f * StickA + 0.12f));
 	if (bRunLock || RunHold > 0.f)
 	{
 		// Schloss ueber dem Stick: Laufsperre (Fortschritt beim Halten)
@@ -2920,20 +3027,20 @@ void AWCHUD::DrawTouch(AWillow_CityCharacter* Hero, float SX, float SY, float U,
 			if (B.Id == TEXT("CarWarn"))  { bActive = (Car->Lamps & 64) != 0; }
 		}
 		const float DimA = bDim ? 0.45f : 1.f;
-		FLinearColor F = Fill;
-		F.A = (Fill.A + 0.2f * B.Anim) * DimA;
-		if (bActive) { F = FLinearColor(0.03f, 0.17f, 0.08f, 0.62f + 0.2f * B.Anim); }
-		DrawDisc(B.Center, R, F);
-		FLinearColor O = bActive ? Accent : Outline;
-		O.A = (O.A + 0.35f * B.Anim) * DimA;
-		DrawRing(B.Center, R, O, FMath::Max(1.5f, 2.2f * U));
-		FLinearColor IC = bActive ? Accent : Icon;
+		const bool bBig = B.Id == TEXT("Fire") || B.Id == TEXT("CarGas");
+		FLinearColor F = bBig ? FLinearColor(0.90f, 0.92f, 0.94f, 0.50f) : Fill;
+		F.A = (F.A + 0.25f * B.Anim) * DimA;
+		if (bActive || (bBig && B.Anim > 0.3f)) { F = FLinearColor(0.92f, 0.93f, 0.95f, 0.85f * DimA); }
+		if (bBig) { DrawDisc(B.Center, R, F); DrawRing(B.Center, R, FLinearColor(1.f, 1.f, 1.f, 0.55f * DimA), FMath::Max(1.5f, 2.f * U)); }
+		else { RoundRect(B.Center.X - R, B.Center.Y - R, 2.f * R, 2.f * R, R * 0.32f, F); }
+		FLinearColor IC = (bActive || bBig) ? Dark : Icon;   // helle Flaeche: dunkles Symbol
 		IC.A *= DimA;
 		if (B.Id == TEXT("CarGas")) { DrawButtonLabel(TEXT("GAS"), B.Center, R, IC); }
 		else if (B.Id == TEXT("CarBrake")) { DrawButtonLabel(TEXT("BREMSE"), B.Center, R, IC); }
 		else if (B.Id == TEXT("CarHand")) { DrawButtonLabel(TEXT("HAND"), B.Center, R, IC); }
 		else if (B.Id == TEXT("CarExit")) { DrawButtonLabel(TEXT("RAUS"), B.Center, R, IC); }
 		else if (B.Id == TEXT("CarLight")) { DrawIcon(B.Id, B.Center, R * 0.48f, IC, Hero); if (Car && (Car->Lamps & 3) == 2) { DrawButtonLabel(TEXT("FERN"), B.Center + FVector2D(0.f, R * 1.35f), R * 0.7f, Accent); } }
+		else if (B.Id == TEXT("Fire")) { DrawIcon(B.Id, B.Center + FVector2D(0.f, -R * 0.12f), R * 0.40f, IC, Hero); DrawButtonLabel(TEXT("Schießen"), B.Center + FVector2D(0.f, R * 0.58f), R * 0.8f, IC); }
 		else { DrawIcon(B.Id, B.Center, R * 0.48f, IC, Hero); }
 	}
 }
@@ -2943,7 +3050,7 @@ void AWCHUD::DrawTouchEdit(float SX, float SY, float U)
 	// Bearbeiten: Knopf antippen und ziehen = verschieben; ausgewaehlten Knopf mit - / + kleiner/groesser
 	APlayerController* PC = PlayerOwner; if (!PC) { return; }
 	LayoutTouch(SX, SY, U, bEditCar);
-	DrawRect(FLinearColor(0.f, 0.01f, 0.03f, 0.55f), 0, 0, SX, SY);
+	DrawRect(FLinearColor(0.07f, 0.08f, 0.09f, 0.55f), 0, 0, SX, SY);
 	float X = 0.f, Y = 0.f; bool bDown = false;
 #if PLATFORM_IOS || PLATFORM_ANDROID
 	PC->GetInputTouchState(ETouchIndex::Touch1, X, Y, bDown);
@@ -2983,8 +3090,8 @@ void AWCHUD::DrawTouchEdit(float SX, float SY, float U)
 	for (int32 i = 0; i < Parts.Num(); ++i)
 	{
 		const bool bSel = i == EditSel;
-		DrawDisc(Parts[i].C, Parts[i].R, bSel ? FLinearColor(0.25f, 0.18f, 0.05f, 0.7f) : FLinearColor(0.02f, 0.03f, 0.06f, 0.6f));
-		DrawRing(Parts[i].C, Parts[i].R, bSel ? FLinearColor(1.f, 0.78f, 0.35f, 1.f) : FLinearColor(0.85f, 0.9f, 1.f, 0.7f), FMath::Max(2.f, 3.f * U));
+		DrawDisc(Parts[i].C, Parts[i].R, bSel ? FLinearColor(0.92f, 0.93f, 0.95f, 0.55f) : FLinearColor(0.11f, 0.12f, 0.13f, 0.6f));
+		DrawRing(Parts[i].C, Parts[i].R, bSel ? FLinearColor(1.f, 1.f, 1.f, 1.f) : FLinearColor(1.f, 1.f, 1.f, 0.4f), FMath::Max(2.f, 3.f * U));
 		const FName Id = Parts[i].Id;
 		if (Id == TEXT("Stick") || Id == TEXT("CarStick")) { DrawButtonLabel(bEditCar ? TEXT("LENKEN") : TEXT("LAUFEN"), Parts[i].C, Parts[i].R * 0.8f, FLinearColor::White); }
 		else if (Id == TEXT("CarGas")) { DrawButtonLabel(TEXT("GAS"), Parts[i].C, Parts[i].R, FLinearColor::White); }

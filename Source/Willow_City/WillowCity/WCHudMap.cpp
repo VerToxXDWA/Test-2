@@ -126,25 +126,38 @@ void AWCHUD::DrawHealth(AWillow_CityCharacter* Hero, float SX, float SY, float U
 {
 	if (!Hero) { return; }
 	const bool bTouch = IsTouchUIEnabled();
-	UFont* Med = GEngine->GetMediumFont();
-	const float Hp = FMath::Clamp(Hero->GetHealth() / 100.f, 0.f, 1.f), W = 190.f * UI, H = 8.f * UI, X = (SX - W) * 0.5f, Y = SY - 34.f * UI;
+	const float Hp = FMath::Clamp(Hero->GetHealth() / 100.f, 0.f, 1.f);
 	ShownHealth = FMath::FInterpTo(ShownHealth, Hp, Dt, 5.f);
 	const int32 B = Hero->GetBleed(); HurtPulse += Dt * (2.2f + B * 0.8f);
 	const float Pulse = 0.5f + 0.5f * FMath::Sin(HurtPulse * 2.6f);
-	// Leben als kleine, gedeckte Prozentzahl; nur bei wenig Leben oder Blutung roetlich und pulsierend
 	const bool bLow = Hp < 0.3f || B > 0;
-	const FString Pc = FString::Printf(TEXT("%d %%"), FMath::CeilToInt(Hp * 100.f));
-	const FLinearColor Cn = bLow ? FLinearColor(0.62f + 0.14f * Pulse, 0.30f - 0.08f * Pulse, 0.25f - 0.06f * Pulse, 0.62f + 0.22f * Pulse) : FLinearColor(0.72f, 0.72f, 0.68f, 0.58f);
-	float Tw, Th; GetTextSize(Pc, Tw, Th, Med, UI * 1.05f);
-	const float Tx = (SX - Tw) * 0.5f, Ty = SY - 62.f * UI;
-	DrawText(Pc, FLinearColor(0.f, 0.f, 0.f, 0.35f), Tx + 1.5f, Ty + 1.5f, Med, UI * 1.05f);
-	DrawText(Pc, Cn, Tx, Ty, Med, UI * 1.05f);
-	// Blutung: ein bis drei kleine Tropfen daneben
-	for (int32 i = 0; i < B; ++i)
+	const float Ty = SY - 62.f * UI;   // Position fuer Hinweise unten in der Mitte
+	// Panel oben links: Gesundheit und Ausdauer zusammen
 	{
-		const FVector2D Dp(Tx - (16.f + i * 15.f) * UI, Ty + Th * 0.62f); const float R = 4.6f * UI; const FLinearColor Dc(0.50f, 0.08f, 0.07f, 0.55f + 0.25f * Pulse);
-		TArray<FCanvasUVTri> T; FCanvasUVTri Tr; Tr.V0_Pos = Dp + FVector2D(0.f, -R * 2.3f); Tr.V1_Pos = Dp + FVector2D(R * 0.94f, -R * 0.3f); Tr.V2_Pos = Dp + FVector2D(-R * 0.94f, -R * 0.3f); Tr.V0_Color = Tr.V1_Color = Tr.V2_Color = Dc; T.Add(Tr);
-		FCanvasTriangleItem It(T, GWhiteTexture); It.BlendMode = SE_BLEND_Translucent; Canvas->DrawItem(It); DrawDisc(Dp, R, Dc, 16);
+		const float PX = 24.f * UI + SafeX, PY = 24.f * UI, PW = 210.f * UI, PH = 78.f * UI, Pd = 14.f * UI;
+		RoundRect(PX, PY, PW, PH, 12.f * UI, FLinearColor(0.11f, 0.12f, 0.13f, 0.55f));
+		const float Ra = Hero->GetStaminaRatio();
+		auto Bar = [&](float Y, const TCHAR* Label, float Frac, const FLinearColor& Col, const FString& Val)
+		{
+			const float Sz = 12.f * UI;
+			Txt(Label, PX + Pd, Y, 0, Sz, FLinearColor(0.80f, 0.82f, 0.85f, 0.9f));
+			const FVector2D VS = TxtSize(Val, 0, Sz);
+			Txt(Val, PX + PW - Pd - VS.X, Y, 0, Sz, FLinearColor(0.95f, 0.96f, 0.97f, 0.95f));
+			const float BY = Y + Sz * 1.5f, BW = PW - 2.f * Pd, BH = 4.f * UI;
+			RoundRect(PX + Pd, BY, BW, BH, BH * 0.5f, FLinearColor(1.f, 1.f, 1.f, 0.14f));
+			if (Frac > 0.01f) { RoundRect(PX + Pd, BY, FMath::Max(BH, BW * Frac), BH, BH * 0.5f, Col); }
+		};
+		const FLinearColor HpCol = bLow ? FLinearColor(0.95f, 0.42f + 0.10f * Pulse, 0.38f, 0.95f) : FLinearColor(0.95f, 0.96f, 0.97f, 0.95f);
+		const FLinearColor StCol = Ra < 0.25f ? FLinearColor(0.95f, 0.70f, 0.40f, 0.95f) : FLinearColor(0.70f, 0.74f, 0.78f, 0.9f);
+		Bar(PY + 12.f * UI, TEXT("Gesundheit"), ShownHealth, HpCol, FString::Printf(TEXT("%d"), FMath::CeilToInt(Hp * 100.f)));
+		Bar(PY + 44.f * UI, TEXT("Ausdauer"), Ra, StCol, FString::Printf(TEXT("%d"), FMath::RoundToInt(Ra * 100.f)));
+		// Blutung: ein bis drei kleine Tropfen neben dem Panel
+		for (int32 i = 0; i < B; ++i)
+		{
+			const FVector2D Dp(PX + PW + (14.f + i * 15.f) * UI, PY + 22.f * UI); const float R = 4.6f * UI; const FLinearColor Dc(0.90f, 0.30f, 0.26f, 0.60f + 0.30f * Pulse);
+			TArray<FCanvasUVTri> T; FCanvasUVTri Tr; Tr.V0_Pos = Dp + FVector2D(0.f, -R * 2.3f); Tr.V1_Pos = Dp + FVector2D(R * 0.94f, -R * 0.3f); Tr.V2_Pos = Dp + FVector2D(-R * 0.94f, -R * 0.3f); Tr.V0_Color = Tr.V1_Color = Tr.V2_Color = Dc; T.Add(Tr);
+			FCanvasTriangleItem It(T, GWhiteTexture); It.BlendMode = SE_BLEND_Translucent; Canvas->DrawItem(It); DrawDisc(Dp, R, Dc, 16);
+		}
 	}
 	if (B > 0)
 	{
@@ -161,7 +174,4 @@ void AWCHUD::DrawHealth(AWillow_CityCharacter* Hero, float SX, float SY, float U
 		DrawCenteredText(TEXT("Verband anlegen ..."), BY - 30.f * UI, FLinearColor(1, 1, 1, 0.95f), UI); DrawRect(FLinearColor(0, 0, 0, 0.6f), BX - 2, BY - 2, BW + 4, 12.f * UI + 4); DrawRect(FLinearColor(0.9f, 0.9f, 0.86f, 0.95f), BX, BY, BW * FMath::Min(1.f, Hero->GetBandage()), 12.f * UI);
 	}
 	if (Hero->IsGrabbed()) { DrawCenteredText(TEXT("GEPACKT!"), SY * 0.32f, FLinearColor(1.f, 0.2f, 0.12f, 1.f), UI * 1.8f); }
-	// Ausdauer: duenner Strich darunter, nur wenn nicht voll
-	const float Ra = Hero->GetStaminaRatio(); StaminaAlpha = FMath::FInterpTo(StaminaAlpha, Ra < 0.995f ? 1.f : 0.f, Dt, 4.f);
-	if (StaminaAlpha > 0.02f) { DrawRect(FLinearColor(0, 0, 0, 0.3f * StaminaAlpha), X - 1, Y - 1, W + 2, 4.f * UI + 2); DrawRect(Ra < 0.25f ? FLinearColor(0.7f, 0.4f, 0.2f, 0.7f * StaminaAlpha) : FLinearColor(0.72f, 0.72f, 0.68f, 0.55f * StaminaAlpha), X, Y, W * Ra, 4.f * UI); }
 }
